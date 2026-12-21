@@ -23,3 +23,27 @@ stages:
       hash: md5
       md5: bf37955e1be809bf705c2fc48c6a6373
       size: 116260
+  extract_embeddings:
+    cmd: uv run python scripts/extract_embeddings.py --manifest 
+      data/interim/manifest.parquet --output 
+      data/interim/dinov2-giant_embeddings.npz --model facebook/dinov2-giant 
+      --batch-size 16 --num-workers 6 --seed 42
+    deps:
+    - path: data/interim/manifest.parquet
+      hash: md5
+      md5: bf37955e1be809bf705c2fc48c6a6373
+      size: 116260
+    - path: data/raw/lighting/train
+      hash: md5
+      md5: b3a0fdfe35d99fe3c2b11e496d402bee.dir
+      size: 753545780
+      nfiles: 1500
+    - path: scripts/extract_embeddings.py
+      hash: md5
+      md5: 0d96597924d108c17c74b388feea7576
+      size: 2349
+    outs:
+    - path: data/interim/dinov2-giant_embeddings.npz
+      hash: md5
+      md5: 0f3a4878464a8a82d8d7e91f0a3e3222
+      size: 4416830

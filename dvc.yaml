@@ -11,3 +11,19 @@ stages:
       - data/raw/lighting/train
     outs:
       - data/interim/manifest.parquet
+
+  extract_embeddings:
+    cmd: >-
+      uv run python scripts/extract_embeddings.py
+      --manifest data/interim/manifest.parquet
+      --output data/interim/dinov2-giant_embeddings.npz
+      --model facebook/dinov2-giant
+      --batch-size 16
+      --num-workers 6
+      --seed 42
+    deps:
+      - scripts/extract_embeddings.py
+      - data/interim/manifest.parquet
+      - data/raw/lighting/train
+    outs:
+      - data/interim/dinov2-giant_embeddings.npz
