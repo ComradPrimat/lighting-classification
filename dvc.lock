@@ -1,0 +1,25 @@
+schema: '2.0'
+stages:
+  build_manifest:
+    cmd: uv run python scripts/build_manifest.py --annotations 
+      data/raw/lighting/train.csv --images-dir data/raw/lighting/train --output 
+      data/interim/manifest.parquet
+    deps:
+    - path: data/raw/lighting/train
+      hash: md5
+      md5: b3a0fdfe35d99fe3c2b11e496d402bee.dir
+      size: 753545780
+      nfiles: 1500
+    - path: data/raw/lighting/train.csv
+      hash: md5
+      md5: fde6f3b402b5d5b0c38f97fe18833725
+      size: 60010
+    - path: scripts/build_manifest.py
+      hash: md5
+      md5: 553034704afcaa1e40bfa4ee819db056
+      size: 1931
+    outs:
+    - path: data/interim/manifest.parquet
+      hash: md5
+      md5: bf37955e1be809bf705c2fc48c6a6373
+      size: 116260

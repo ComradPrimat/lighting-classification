@@ -1,0 +1,13 @@
+stages:
+  build_manifest:
+    cmd: >-
+      uv run python scripts/build_manifest.py
+      --annotations data/raw/lighting/train.csv
+      --images-dir data/raw/lighting/train
+      --output data/interim/manifest.parquet
+    deps:
+      - scripts/build_manifest.py
+      - data/raw/lighting/train.csv
+      - data/raw/lighting/train
+    outs:
+      - data/interim/manifest.parquet
