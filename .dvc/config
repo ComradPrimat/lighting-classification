@@ -1,0 +1,6 @@
+[core]
+    remote = nova
+['remote "nova"']
+    url = s3://dvc/lighting-classification
+    endpointurl = http://nova:9000
+    region = us-east-1
