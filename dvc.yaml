@@ -12,6 +12,7 @@ stages:
     outs:
       - data/interim/manifest.parquet
 
+
   extract_embeddings:
     cmd: >-
       uv run python scripts/extract_embeddings.py
@@ -27,3 +28,23 @@ stages:
       - data/raw/lighting/train
     outs:
       - data/interim/dinov2-giant_embeddings.npz
+
+
+  split:
+    cmd: >-
+      uv run python scripts/split.py
+      --manifest data/interim/manifest.parquet
+      --embeddings data/interim/dinov2-giant_embeddings.npz
+      --output-dir data/processed
+      --n-clusters 10
+      --val-size 0.2
+      --test-size 0.1
+      --seed 42
+    deps:
+      - scripts/split.py
+      - data/interim/manifest.parquet
+      - data/interim/dinov2-giant_embeddings.npz
+    outs:
+      - data/processed/train.parquet
+      - data/processed/val.parquet
+      - data/processed/test.parquet

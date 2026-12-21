@@ -47,3 +47,33 @@ stages:
       hash: md5
       md5: 0f3a4878464a8a82d8d7e91f0a3e3222
       size: 4416830
+  split:
+    cmd: uv run python scripts/split.py --manifest data/interim/manifest.parquet
+      --embeddings data/interim/dinov2-giant_embeddings.npz --output-dir 
+      data/processed --n-clusters 10 --val-size 0.2 --test-size 0.1 --seed 42
+    deps:
+    - path: data/interim/dinov2-giant_embeddings.npz
+      hash: md5
+      md5: 0f3a4878464a8a82d8d7e91f0a3e3222
+      size: 4416830
+    - path: data/interim/manifest.parquet
+      hash: md5
+      md5: bf37955e1be809bf705c2fc48c6a6373
+      size: 116260
+    - path: scripts/split.py
+      hash: md5
+      md5: a27f5f5cc597d59ae38bacc70808e183
+      size: 2729
+    outs:
+    - path: data/processed/test.parquet
+      hash: md5
+      md5: 7a870ba0ed9e9f3dccabc1ec7f6cd98a
+      size: 15362
+    - path: data/processed/train.parquet
+      hash: md5
+      md5: a9d9bebc62a01d8fb5384179b5542323
+      size: 85612
+    - path: data/processed/val.parquet
+      hash: md5
+      md5: dac4771641f552a1cda4cbc4b85d1164
+      size: 27261
