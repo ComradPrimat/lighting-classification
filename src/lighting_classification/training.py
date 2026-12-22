@@ -1,81 +1,170 @@
-"""ResNet18 from scratch. No tracking server required."""
+from math import isfinite
 from pathlib import Path
 
+import mlflow
 import pandas as pd
 import torch
-from torch import nn
-from torch.utils.data import DataLoader
-from torchvision.models import resnet18
+from tqdm.auto import tqdm
 
 from .data import CLASSES
 from .metrics import make_metrics
-from .utils import seed_all
 
 
-def _epoch(model, loader, device, optimizer=None):
-    training = optimizer is not None
-    model.train(training)
+def train_epoch(model, train_loader, optimizer, criterion, device):
+    model.train()
+
     metrics = make_metrics(device)
-    total = torch.zeros((), device=device)
-    criterion = nn.CrossEntropyLoss()
+    running_loss = torch.zeros((), device=device)
+    total = 0
 
-    with torch.set_grad_enabled(training):
-        for x, y in loader:
-            x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
-            if training:
-                optimizer.zero_grad(set_to_none=True)
-            logits = model(x)
-            loss = criterion(logits, y)
-            if training:
-                loss.backward()
-                optimizer.step()
-            total += loss.detach() * len(y)
-            metrics.update(logits.detach().argmax(1), y)
+    for data, target in tqdm(train_loader, desc="Training", leave=False):
+        data = data.to(device, non_blocking=True)
+        target = target.to(device, non_blocking=True)
+
+        optimizer.zero_grad(set_to_none=True)
+
+        logits = model(data)
+        loss = criterion(logits, target)
+
+        loss.backward()
+        optimizer.step()
+
+        running_loss += loss.detach() * len(target)
+        total += len(target)
+
+        metrics.update(logits.detach().argmax(dim=1), target)
+
+    if not total:
+        raise ValueError("Empty training loader")
 
     scores = {k: v.item() for k, v in metrics.compute().items()}
-    return {"loss": total.item() / len(loader.dataset), **scores}
+
+    return {"loss": running_loss.item() / total, **scores}
 
 
-def fit(train, val, output: Path, *, seed=42, epochs=30, batch_size=32,
-        workers=4, lr=1e-3, weight_decay=1e-2, on_epoch=None):
-    """Return the best model, epoch history and ordered validation predictions."""
-    seed_all(seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    options = dict(batch_size=batch_size, num_workers=workers,
-                   pin_memory=device.type == "cuda", persistent_workers=workers > 0)
-    train_loader = DataLoader(train, shuffle=True, **options,
-                              generator=torch.Generator().manual_seed(seed))
-    val_loader = DataLoader(val, shuffle=False, **options)
-    model = resnet18(weights=None, num_classes=len(CLASSES)).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
-    output.mkdir(parents=True, exist_ok=True)
-    checkpoint = output / "best.pt"
-    history, best = [], -1.0
-
-    for epoch in range(1, epochs + 1):
-        tr = _epoch(model, train_loader, device, optimizer)
-        va = _epoch(model, val_loader, device)
-        row = {f"train_{k}": v for k, v in tr.items()}
-        row.update({f"val_{k}": v for k, v in va.items()})
-        history.append({"epoch": epoch, **row})
-        if va["macro_f1"] > best:
-            best = va["macro_f1"]
-            torch.save({"epoch": epoch, "classes": CLASSES,
-                        "model_state_dict": model.state_dict()}, checkpoint)
-        pd.DataFrame(history).to_csv(output / "history.csv", index=False)
-        print(f"{epoch:02}/{epochs}  loss {tr['loss']:.4f}/{va['loss']:.4f}  "
-              f"val F1 {va['macro_f1']:.4f}  acc {va['accuracy']:.4f}")
-        if on_epoch:
-            on_epoch(row, step=epoch)
-
-    state = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    model.load_state_dict(state["model_state_dict"])
+@torch.no_grad()
+def validate_epoch(model, val_loader, criterion, device):
     model.eval()
-    with torch.inference_mode():
-        probs = torch.cat([model(x.to(device)).softmax(1).cpu() for x, _ in val_loader])
-    result = pd.DataFrame(probs.numpy(), columns=[f"prob_{c}" for c in CLASSES])
-    result["prediction"] = [CLASSES[i] for i in probs.argmax(1).tolist()]
-    result["confidence"] = probs.amax(1).numpy()
-    result["correct"] = probs.argmax(1).numpy() == val.targets
-    result["absolute_error"] = abs(probs.argmax(1).numpy() - val.targets)
-    return model.cpu(), pd.DataFrame(history), result
+
+    metrics = make_metrics(device)
+    running_loss = torch.zeros((), device=device)
+    total = 0
+
+    for data, target in tqdm(val_loader, desc="Validation", leave=False):
+        data = data.to(device, non_blocking=True)
+        target = target.to(device, non_blocking=True)
+
+        logits = model(data)
+        loss = criterion(logits, target)
+
+        running_loss += loss * len(target)
+        total += len(target)
+
+        metrics.update(logits.argmax(dim=1), target)
+
+    if not total:
+        raise ValueError("Empty validation loader")
+
+    scores = {k: v.item() for k, v in metrics.compute().items()}
+
+    return {"loss": running_loss.item() / total, **scores}
+
+
+def train_model(
+    model,
+    train_loader,
+    val_loader,
+    optimizer,
+    criterion,
+    device,
+    experiment_dir,
+    num_epochs=10,
+    *,
+    selection_metric="val_macro_f1",
+    maximize=True,
+):
+    path = Path(experiment_dir)
+    path.mkdir(parents=True, exist_ok=True)
+
+    checkpoint = path / "best_model.pth"
+    history = []
+
+    best_score = -float("inf") if maximize else float("inf")
+
+    for epoch in range(1, num_epochs + 1):
+        print(f"Epoch {epoch}/{num_epochs}")
+
+        train = train_epoch(
+            model, train_loader, optimizer, criterion, device
+        )
+
+        val = validate_epoch(
+            model, val_loader, criterion, device
+        )
+
+        scores = {f"train_{k}": v for k, v in train.items()}
+        scores.update({f"val_{k}": v for k, v in val.items()})
+
+        history.append({"epoch": epoch, **scores})
+
+        score = scores[selection_metric]
+
+        if not isfinite(score):
+            raise ValueError(f"Invalid {selection_metric}: {score}")
+
+        improved = score > best_score if maximize else score < best_score
+
+        if improved:
+            best_score = score
+            best_epoch = epoch
+            torch.save(model.state_dict(), checkpoint)
+
+        pd.DataFrame(history).to_csv(path / "history.csv", index=False)
+
+        print(f"Train loss: {train['loss']:.4f}")
+        print(f"Val loss:   {val['loss']:.4f}")
+        print(f"{selection_metric}: {score:.4f}")
+        print(f"Best: {best_score:.4f}")
+
+        if mlflow.active_run() is not None:
+            mlflow.log_metrics(scores, step=epoch)
+
+    model.load_state_dict(
+        torch.load(checkpoint, map_location="cpu", weights_only=True)
+    )
+
+    return pd.DataFrame(history), best_epoch
+
+
+@torch.no_grad()
+def predict(model, loader, device):
+    model.eval()
+
+    probs = []
+    targets = []
+
+    for data, target in loader:
+        data = data.to(device, non_blocking=True)
+
+        logits = model(data)
+
+        probs.append(logits.softmax(dim=1).cpu())
+        targets.append(target.cpu())
+
+    probs = torch.cat(probs)
+    targets = torch.cat(targets)
+
+    pred = probs.argmax(dim=1)
+    errors = (pred - targets).abs()
+
+    result = pd.DataFrame(
+        probs.numpy(),
+        columns=[f"prob_{c}" for c in CLASSES],
+    )
+
+    result["prediction"] = [CLASSES[i] for i in pred.tolist()]
+    result["confidence"] = probs.amax(dim=1).numpy()
+    result["correct"] = errors.eq(0).numpy()
+    result["absolute_error"] = errors.numpy()
+
+    return result
