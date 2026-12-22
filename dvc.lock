@@ -77,3 +77,30 @@ stages:
       hash: md5
       md5: dac4771641f552a1cda4cbc4b85d1164
       size: 27261
+  compute_stats:
+    cmd: uv run python scripts/compute_stats.py --train 
+      data/processed/train.parquet --image-size 512 --output 
+      data/processed/normalization.json
+    deps:
+    - path: data/processed/train.parquet
+      hash: md5
+      md5: a9d9bebc62a01d8fb5384179b5542323
+      size: 85612
+    - path: data/raw/lighting/train
+      hash: md5
+      md5: b3a0fdfe35d99fe3c2b11e496d402bee.dir
+      size: 753545780
+      nfiles: 1500
+    - path: scripts/compute_stats.py
+      hash: md5
+      md5: c952373194699a6df23f0c956484a6df
+      size: 1950
+    - path: src/lighting_classification/data.py
+      hash: md5
+      md5: d19d3260a4459027c729bb6ac7323aa9
+      size: 1045
+    outs:
+    - path: data/processed/normalization.json
+      hash: md5
+      md5: 0084e9dff856441afa4314d1a35ab1f9
+      size: 235

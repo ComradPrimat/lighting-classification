@@ -48,3 +48,18 @@ stages:
       - data/processed/train.parquet
       - data/processed/val.parquet
       - data/processed/test.parquet
+
+
+  compute_stats:
+    cmd: >-
+      uv run python scripts/compute_stats.py
+      --train data/processed/train.parquet
+      --image-size 512
+      --output data/processed/normalization.json
+    deps:
+      - scripts/compute_stats.py
+      - src/lighting_classification/data.py
+      - data/processed/train.parquet
+      - data/raw/lighting/train
+    outs:
+      - data/processed/normalization.json

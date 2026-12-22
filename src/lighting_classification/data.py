@@ -6,11 +6,13 @@ import pandas as pd
 from torch.utils.data import Dataset
 
 
-LABELS = {
-    "dark": 0,
-    "normal": 1,
-    "bright": 2,
+CLASSES = ("dark", "normal", "bright")
+
+CLASS_TO_IDX = {
+    label: idx for idx, label in enumerate(CLASSES)
 }
+
+IDX_TO_CLASS = dict(enumerate(CLASSES))
 
 
 class LightingDataset(Dataset):
@@ -21,7 +23,7 @@ class LightingDataset(Dataset):
         transform: A.Compose | None = None,
     ):
         self.paths = [root / path for path in df["filepath"]]
-        self.targets = [LABELS[label] for label in df["label"]]
+        self.targets = [CLASS_TO_IDX[label] for label in df["label"]]
         self.transform = transform
 
     def __len__(self) -> int:
